@@ -72,7 +72,11 @@ enum Msg {
     btn_website,
     toast_install_success,
     toast_install_fail,
-    hint_flatpak_manual
+    hint_flatpak_manual,
+    err_no_gpg,
+    btn_installed,
+    pwd_confirm_label,
+    pwd_mismatch
 }
 
 private __gshared string currentLang = "";
@@ -131,7 +135,11 @@ shared static this() {
             Msg.btn_website: "Sito Web",
             Msg.toast_install_success: "File desktop installato!",
             Msg.toast_install_fail: "Installazione fallita: ",
-            Msg.hint_flatpak_manual: "A causa dei limiti di sicurezza di Flatpak, la destinazione deve essere confermata tramite il selettore file"
+            Msg.hint_flatpak_manual: "A causa dei limiti di sicurezza di Flatpak, la destinazione deve essere confermata tramite il selettore file",
+            Msg.err_no_gpg: "GnuPG (gpg) non è installato o non è nel PATH. Installalo per usare Hideout.",
+            Msg.btn_installed: "Installato!",
+            Msg.pwd_confirm_label: "Ripeti la password:",
+            Msg.pwd_mismatch: "Le password non coincidono"
         ],
         "en": [
             Msg.app_title: "Hideout",
@@ -177,7 +185,11 @@ shared static this() {
             Msg.btn_website: "Website",
             Msg.toast_install_success: "Desktop Entry installed!",
             Msg.toast_install_fail: "Installation failed: ",
-            Msg.hint_flatpak_manual: "Due to Flatpak security restrictions, the destination must be confirmed using the file picker"
+            Msg.hint_flatpak_manual: "Due to Flatpak security restrictions, the destination must be confirmed using the file picker",
+            Msg.err_no_gpg: "GnuPG (gpg) is not installed or not in PATH. Please install it to use Hideout.",
+            Msg.btn_installed: "Installed!",
+            Msg.pwd_confirm_label: "Repeat password:",
+            Msg.pwd_mismatch: "Passwords do not match"
         ],
         "fr": [
             Msg.app_title: "Hideout",
@@ -223,7 +235,11 @@ shared static this() {
             Msg.btn_website: "Site Web",
             Msg.toast_install_success: "Fichier desktop installé !",
             Msg.toast_install_fail: "Échec de l'installation : ",
-            Msg.hint_flatpak_manual: "En raison des restrictions de sécurité de Flatpak, la destination doit être confirmée via le sélecteur de fichiers"
+            Msg.hint_flatpak_manual: "En raison des restrictions de sécurité de Flatpak, la destination doit être confirmée via le sélecteur de fichiers",
+            Msg.err_no_gpg: "GnuPG (gpg) n'est pas installé ou n'est pas dans le PATH. Installez-le pour utiliser Hideout.",
+            Msg.btn_installed: "Installé !",
+            Msg.pwd_confirm_label: "Répétez le mot de passe :",
+            Msg.pwd_mismatch: "Les mots de passe ne correspondent pas"
         ],
         "es": [
             Msg.app_title: "Hideout",
@@ -269,7 +285,11 @@ shared static this() {
             Msg.btn_website: "Sitio Web",
             Msg.toast_install_success: "¡Archivo desktop instalado!",
             Msg.toast_install_fail: "La instalación falló: ",
-            Msg.hint_flatpak_manual: "Debido a las restricciones de seguridad de Flatpak, el destino debe confirmarse mediante el selector de archivos"
+            Msg.hint_flatpak_manual: "Debido a las restricciones de seguridad de Flatpak, el destino debe confirmarse mediante el selector de archivos",
+            Msg.err_no_gpg: "GnuPG (gpg) no está instalado o no está en el PATH. Instálalo para usar Hideout.",
+            Msg.btn_installed: "¡Instalado!",
+            Msg.pwd_confirm_label: "Repite la contraseña:",
+            Msg.pwd_mismatch: "Las contraseñas no coinciden"
         ],
         "de": [
             Msg.app_title: "Hideout",
@@ -315,7 +335,11 @@ shared static this() {
             Msg.btn_website: "Webseite",
             Msg.toast_install_success: "Desktop-Eintrag installiert!",
             Msg.toast_install_fail: "Installation fehlgeschlagen: ",
-            Msg.hint_flatpak_manual: "Aufgrund der Sicherheitsbeschränkungen von Flatpak muss das Ziel über den Dateiwähler bestätigt werden"
+            Msg.hint_flatpak_manual: "Aufgrund der Sicherheitsbeschränkungen von Flatpak muss das Ziel über den Dateiwähler bestätigt werden",
+            Msg.err_no_gpg: "GnuPG (gpg) ist nicht installiert oder nicht im PATH. Bitte installieren Sie es, um Hideout zu verwenden.",
+            Msg.btn_installed: "Installiert!",
+            Msg.pwd_confirm_label: "Passwort wiederholen:",
+            Msg.pwd_mismatch: "Die Passwörter stimmen nicht überein"
         ],
         "pt": [
             Msg.app_title: "Hideout",
@@ -361,7 +385,11 @@ shared static this() {
             Msg.btn_website: "Site",
             Msg.toast_install_success: "Entrada desktop instalada!",
             Msg.toast_install_fail: "A instalação falhou: ",
-            Msg.hint_flatpak_manual: "Devido às restrições de segurança do Flatpak, o destino deve ser confirmado através do seletor de ficheiros"
+            Msg.hint_flatpak_manual: "Devido às restrições de segurança do Flatpak, o destino deve ser confirmado através do seletor de ficheiros",
+            Msg.err_no_gpg: "O GnuPG (gpg) não está instalado ou não está no PATH. Instale-o para usar o Hideout.",
+            Msg.btn_installed: "Instalado!",
+            Msg.pwd_confirm_label: "Repita a palavra-passe:",
+            Msg.pwd_mismatch: "As palavras-passe não coincidem"
         ],
         "uk": [
             Msg.app_title: "Ховач",
@@ -407,7 +435,11 @@ shared static this() {
             Msg.btn_website: "Сайт",
             Msg.toast_install_success: "Ярлик програми успішно встановлено!",
             Msg.toast_install_fail: "Не вдалося виконати встановлення: ",
-            Msg.hint_flatpak_manual: "Через обмеження безпеки Flatpak місце збереження потрібно підтвердити у вікні вибору файлу"
+            Msg.hint_flatpak_manual: "Через обмеження безпеки Flatpak місце збереження потрібно підтвердити у вікні вибору файлу",
+            Msg.err_no_gpg: "GnuPG (gpg) не встановлено або його немає в PATH. Встановіть його, щоб користуватися Hideout.",
+            Msg.btn_installed: "Встановлено!",
+            Msg.pwd_confirm_label: "Повторіть пароль:",
+            Msg.pwd_mismatch: "Паролі не збігаються"
         ]
     ];
 

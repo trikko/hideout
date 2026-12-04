@@ -1,7 +1,6 @@
 name: hideout
 base: core24
-# TODO: update version
-version: ''
+version: '0.9.14'
 title: Hideout
 summary: Simple and secure file encryption and decryption
 description: |
@@ -40,6 +39,9 @@ parts:
       - gnupg
       - libphobos2-ldc-shared106
     override-build: |
+      # Versione mostrata in Informazioni
+      craftctl get version > data/VERSION
+
       # Compila l'app
       dub build --build=release
       

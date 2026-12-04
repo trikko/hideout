@@ -55,8 +55,14 @@ import glib.global;
 import glib.types;
 import glib.bytes;
 import core.thread;
+import core.atomic : atomicExchange;
 
 enum APP_VERSION = import("VERSION").strip();
+
+/// Extensions treated as already encrypted (case-insensitive).
+bool isEncryptedExt(string path) {
+    return [".gpg", ".pgp", ".asc"].canFind(extension(path).toLower());
+}
 
 int main(string[] args)
 {
@@ -70,12 +76,23 @@ int main(string[] args)
     auto gres = gio.resource.Resource.newFromData(bytes);
     gio.global.resourcesRegister(gres);
 
-    auto app = new adw.application.Application("it.andreafontana.hideout", cast(gio.types.ApplicationFlags)0);
-    
+    auto app = new adw.application.Application("it.andreafontana.hideout", gio.types.ApplicationFlags.HandlesOpen);
+
+    // Single window: later activations (e.g. opening another file from the
+    // file manager) reuse it instead of creating a new one.
+    adw.application_window.ApplicationWindow mainWin = null;
+    void delegate(string) openFile = null;
+
     app.connectActivate((gio.application.Application application) {
+        if (mainWin !is null) {
+            mainWin.present();
+            return;
+        }
+
         auto win = new adw.application_window.ApplicationWindow(cast(adw.application.Application)application);
         win.setTitle(_(Msg.app_title));
         win.setDefaultSize(360, 500);
+        mainWin = win;
         
         auto toastOverlay = new adw.toast_overlay.ToastOverlay();
         win.setContent(toastOverlay);
@@ -90,7 +107,7 @@ int main(string[] args)
         if (gpgVersion.length == 0) {
             auto errorPage = new adw.status_page.StatusPage();
             errorPage.setTitle(_(Msg.err_title));
-            errorPage.setDescription("GnuPG (gpg) is not installed or not in PATH. Please install it to use Hideout.");
+            errorPage.setDescription(_(Msg.err_no_gpg));
             errorPage.setIconName("dialog-error-symbolic");
             vbox.append(errorPage);
             win.show();
@@ -158,10 +175,12 @@ int main(string[] args)
 
             version (linux) {
                 version (Flatpak) {} else {
+                    // Inside a Snap the desktop file is installed by snapd
+                    bool showInstall = environment.get("SNAP", "").length == 0;
                     auto btnInstall = new gtk.button.Button();
                     btnInstall.setLabel(_(Msg.btn_install));
                     btnInstall.addCssClass("suggested-action");
-                    buttonsGrid.append(btnInstall);
+                    if (showInstall) buttonsGrid.append(btnInstall);
                 }
             }
 
@@ -184,8 +203,8 @@ int main(string[] args)
                     btnInstall.connectClicked((gtk.button.Button b) {
                         try {
                             import std.process : environment;
-                            import std.file : copy, write, mkdirRecurse, exists;
-                            import std.path : buildPath, expandTilde;
+                            import std.file : write, mkdirRecurse, exists, thisExePath;
+                            import std.path : buildPath;
 
                             string home = environment.get("HOME");
                             string appsPath = buildPath(home, ".local/share/applications");
@@ -194,21 +213,26 @@ int main(string[] args)
                             if (!exists(appsPath)) mkdirRecurse(appsPath);
                             if (!exists(iconsPath)) mkdirRecurse(iconsPath);
 
-                            // Copio l'icona
-                            string iconSource = buildPath(environment.get("PWD"), "hideout_icon.svg");
+                            // L'icona è inclusa nell'eseguibile
                             string iconDest = buildPath(iconsPath, "it.andreafontana.hideout.svg");
-                            if (exists(iconSource)) copy(iconSource, iconDest);
+                            write(iconDest, import("icons/scalable/apps/it.andreafontana.hideout.svg"));
 
-                            // Creo il file desktop
+                            // Creo il file desktop puntando all'eseguibile in uso
                             string desktopPath = buildPath(appsPath, "it.andreafontana.hideout.desktop");
-                            string exePath = buildPath(environment.get("PWD"), "hideout");
+                            string exePath = thisExePath();
+                            // Desktop Entry spec: quoting rule first (escape \ " ` $),
+                            // then the string-value rule (escape \ again), and %% for %.
+                            string quotedArg = exePath
+                                .replace("\\", "\\\\").replace("\"", "\\\"")
+                                .replace("`", "\\`").replace("$", "\\$");
+                            string exeQuoted = "\"" ~ quotedArg.replace("\\", "\\\\").replace("%", "%%") ~ "\"";
                             
                             string desktopContent = 
                                 "[Desktop Entry]\n" ~
                                 "Name=Hideout\n" ~
                                 "Comment=Secure file encryption and decryption\n" ~
                                 "GenericName=File Encryption and Decryption\n" ~
-                                "Exec=" ~ exePath ~ " %f\n" ~
+                                "Exec=" ~ exeQuoted ~ " %f\n" ~
                                 "Icon=it.andreafontana.hideout\n" ~
                                 "Keywords=encryption;security;gpg;crypto;\n" ~
                                 "StartupWMClass=it.andreafontana.hideout\n" ~
@@ -219,11 +243,11 @@ int main(string[] args)
                                 "StartupNotify=true\n";
 
                             write(desktopPath, desktopContent);
-                            executeShell("update-desktop-database " ~ appsPath);
+                            try { execute(["update-desktop-database", appsPath]); } catch (Exception) {}
                             
                             auto toast = new adw.toast.Toast(_(Msg.toast_install_success));
                             infoToastOverlay.addToast(toast);
-                            b.setLabel("Installed!");
+                            b.setLabel(_(Msg.btn_installed));
                             b.setSensitive(false);
                         } catch (Exception ex) {
                             auto toast = new adw.toast.Toast(_(Msg.toast_install_fail) ~ ex.msg);
@@ -314,7 +338,19 @@ int main(string[] args)
         
         auto pwdEntry = new gtk.password_entry.PasswordEntry();
         pwdEntry.setHalign(Align.Fill);
-        pwdEntry.setMarginBottom(12);
+        pwdEntry.setShowPeekIcon(true);
+
+        // Repeat password, shown only when encrypting: a typo would make the file unrecoverable
+        auto lblPwd2 = new gtk.label.Label(_(Msg.pwd_confirm_label));
+        lblPwd2.setHalign(Align.Start);
+        lblPwd2.addCssClass("dim-label");
+
+        auto pwdEntry2 = new gtk.password_entry.PasswordEntry();
+        pwdEntry2.setHalign(Align.Fill);
+        pwdEntry2.setShowPeekIcon(true);
+
+        auto pwdSpacer = new gtk.box.Box(Orientation.Vertical, 0);
+        pwdSpacer.setMarginBottom(12);
 
         auto btnConfigBox = new gtk.box.Box(Orientation.Horizontal, 12);
         btnConfigBox.setHomogeneous(true);
@@ -330,36 +366,57 @@ int main(string[] args)
         btnStart.setSensitive(false);
         
 
-        timeoutAdd(0, 100, cast(SourceFunc) delegate bool() {
+        bool isEncryptMode() { return opCombo.getActiveId() != "decrypt"; }
+
+        void validate() {
             string outName = entryOutputFile.getText();
             bool isValid = false;
             
-            if (outName.length > 0) {
-                if (isAbsolute(outName)) {
-                    string dn = dirName(outName);
-                    isValid = exists(dn) && isDir(dn) && (!exists(outName) || !isDir(outName));
-                    
-                } else {
-                    // It's a filename, it must not contain slashes
-                    bool isJustFilename = (baseName(outName) == outName);
-                    isValid = isJustFilename && exists(currentOutputDir) && isDir(currentOutputDir);
-                    
+            try {
+                if (outName.length > 0) {
+                    if (isAbsolute(outName)) {
+                        string dn = dirName(outName);
+                        isValid = exists(dn) && isDir(dn) && (!exists(outName) || !isDir(outName));
+                    } else {
+                        // It's a filename, it must not contain slashes
+                        bool isJustFilename = (baseName(outName) == outName);
+                        isValid = isJustFilename && exists(currentOutputDir) && isDir(currentOutputDir);
 
-                    // The combined path must not be an existing directory
-                    if (isValid) {
-                        string combined = buildPath(currentOutputDir, outName);
-                        if (exists(combined) && isDir(combined)) isValid = false;
+                        // The combined path must not be an existing directory
+                        if (isValid) {
+                            string combined = buildPath(currentOutputDir, outName);
+                            if (exists(combined) && isDir(combined)) isValid = false;
+                        }
                     }
                 }
+            } catch (Exception) { isValid = false; }
+
+            bool encrypting = isEncryptMode();
+            lblPwd2.setVisible(encrypting);
+            pwdEntry2.setVisible(encrypting);
+
+            string pwd = pwdEntry.getText();
+            string pwd2 = pwdEntry2.getText();
+            bool pwdOk = pwd.length > 0 && (!encrypting || pwd == pwd2);
+
+            if (encrypting && pwd2.length > 0 && pwd != pwd2) {
+                pwdEntry2.addCssClass("error");
+                pwdEntry2.setTooltipText(_(Msg.pwd_mismatch));
+            } else {
+                pwdEntry2.removeCssClass("error");
+                pwdEntry2.setTooltipText(null);
             }
 
-            bool v = pwdEntry.getText().length > 0 && outName.length > 0 && isValid;
+            bool v = pwdOk && isValid;
 
             btnStart.setSensitive(v);
             if (v) btnStart.addCssClass("suggested-action");
             else btnStart.removeCssClass("suggested-action");
-            return true;
-        });
+        }
+
+        entryOutputFile.connectChanged(() => validate());
+        pwdEntry.connectChanged(() => validate());
+        pwdEntry2.connectChanged(() => validate());
 
         btnConfigBox.append(btnCancelConfig);
         btnConfigBox.append(btnStart);
@@ -371,6 +428,9 @@ int main(string[] args)
         configBox.append(outBox);
         configBox.append(lblPwd);
         configBox.append(pwdEntry);
+        configBox.append(lblPwd2);
+        configBox.append(pwdEntry2);
+        configBox.append(pwdSpacer);
         configBox.append(btnConfigBox);
 
         stack.addNamed(configBox, "config");
@@ -479,11 +539,13 @@ int main(string[] args)
 
         // --- Logic: Handle File ---
         void handleFile(string filepath) {
+            filepath = absolutePath(filepath);
             currentInputFile = filepath;
             import std.process : environment;
             string home = environment.get("HOME", "");
             
             pwdEntry.setText("");
+            pwdEntry2.setText("");
             
             currentOutputDir = dirName(filepath);
 
@@ -497,7 +559,7 @@ int main(string[] args)
 
             entryOutputFile.setText("");
 
-            if (extension(filepath) == ".gpg") {
+            if (isEncryptedExt(filepath)) {
                 opCombo.setActiveId("decrypt");
                 if (autoFill) entryOutputFile.setText(baseName(stripExtension(filepath)));
                 lblConfigTitle.setLabel(_(Msg.title_decrypt_file));
@@ -519,6 +581,7 @@ int main(string[] args)
                 }
             }
             
+            validate();
             stack.setVisibleChildName("config");
         }
 
@@ -543,7 +606,10 @@ int main(string[] args)
                 if (fl) {
                     auto files = fl.getFiles();
                     if (files.length > 0) {
-                        handleFile(files[0].getPath());
+                        // getPath() is null for non-local files (e.g. remote URIs)
+                        string path = files[0].getPath();
+                        if (path.length == 0 || !exists(path) || isDir(path)) return false;
+                        handleFile(path);
                         return true;
                     }
                 }
@@ -570,7 +636,7 @@ int main(string[] args)
             
             if (op == "decrypt") {
                 if (autoFill) {
-                    if (extension(currentInputFile) == ".gpg") entryOutputFile.setText(baseName(stripExtension(currentInputFile)));
+                    if (isEncryptedExt(currentInputFile)) entryOutputFile.setText(baseName(stripExtension(currentInputFile)));
                     else entryOutputFile.setText(baseName(currentInputFile) ~ ".decrypted");
                 }
 
@@ -593,6 +659,8 @@ int main(string[] args)
                     entryOutputFile.removeCssClass("warning");
                 }
             }
+
+            validate();
         });
 
         void checkPathSplit() {
@@ -621,7 +689,7 @@ int main(string[] args)
             dialog.open(win, null, (gobject.object.ObjectWrap src, gio.async_result.AsyncResult res) {
                 try {
                     auto file = dialog.openFinish(res);
-                    if (file) handleFile(file.getPath());
+                    if (file && file.getPath().length) handleFile(file.getPath());
                 } catch (Exception e) {}
             });
         });
@@ -641,6 +709,7 @@ int main(string[] args)
                     if (file) {
                         currentOutputDir = dirName(file.getPath());
                         entryOutputFile.setText(baseName(file.getPath()));
+                        validate();
 
                         version (Flatpak) {
                             entryOutputFile.secondaryIconName = null;
@@ -662,6 +731,10 @@ int main(string[] args)
         });
 
         void startGpgProcess(string pwd, string outputFile, bool decrypt) {
+            // Don't keep the password in the UI while gpg runs
+            pwdEntry.setText("");
+            pwdEntry2.setText("");
+
             stack.setVisibleChildName("progress");
             progressBar.setFraction(0.0);
             pageProgress.setTitle(decrypt ? _(Msg.op_decrypt) : _(Msg.op_encrypt));
@@ -680,8 +753,13 @@ int main(string[] args)
                     if (decrypt) currentGpg.decrypt();
                     else currentGpg.encrypt();
                     
+                    // Callbacks arrive every few KB: refresh the UI only when the
+                    // shown value (0.1% steps) changes, not to flood the main loop.
+                    shared long lastPermille = -1;
                     currentGpg.wait((GPGProgress p) {
                         import std.format : format;
+                        long permille = p.totalInput > 0 ? cast(long)(p.percent() * 10) : 0;
+                        if (atomicExchange(&lastPermille, permille) == permille) return;
                         double fraction = p.totalInput > 0 ? cast(double)p.bytesWritten / p.totalInput : 0.0;
                         string pct = format(_(Msg.progress_pct), p.percent());
                         
@@ -767,7 +845,9 @@ int main(string[] args)
         
         btnConfirmYes.connectClicked((gtk.button.Button btn) {
             bool decrypt = (opCombo.getActiveId() == "decrypt");
-            startGpgProcess(pwdEntry.getText(), currentOutputFile, decrypt);
+            string pwd = pwdEntry.getText();
+            if (pwd.length == 0) { stack.setVisibleChildName("config"); return; }
+            startGpgProcess(pwd, currentOutputFile, decrypt);
         });
 
         btnCancelProgress.connectClicked((gtk.button.Button btn) {
@@ -779,6 +859,7 @@ int main(string[] args)
         btnRestart.connectClicked((gtk.button.Button btn) {
             stack.setVisibleChildName("select");
             pwdEntry.setText("");
+            pwdEntry2.setText("");
             currentInputFile = "";
         });
 
@@ -800,16 +881,22 @@ int main(string[] args)
         });
 
         win.show();
-        
-        // Handle CLI arguments
-        if (args.length > 1) {
-            import std.file : exists;
-            string inputPath = args[1];
-            if (exists(inputPath)) {
-                handleFile(inputPath);
-            }
+
+        // Files from the command line / file manager arrive via the "open" signal
+        openFile = (string path) {
+            // Ignore new files while an operation is running
+            if (stack.getVisibleChildName() == "progress") return;
+            if (exists(path) && !isDir(path)) handleFile(path);
+        };
+    });
+
+    app.connectOpen((gio.file.File[] files, string hint, gio.application.Application application) {
+        application.activate();
+        if (files.length > 0 && openFile !is null) {
+            string path = files[0].getPath();
+            if (path.length) openFile(path);
         }
     });
     
-    return app.run([]);
+    return app.run(args);
 }

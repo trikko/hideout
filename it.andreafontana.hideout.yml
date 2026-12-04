@@ -23,7 +23,7 @@ modules:
     buildsystem: simple
     build-commands:
       # UPDATE ALSO tag in sources AND it.andreafontana.hideout.metainfo
-      - echo "0.9.13" > data/VERSION
+      - echo "0.9.14" > data/VERSION
       - rm -f dub.selections.json
       - GID_VERSION=$(grep "gid:adw1" dub.sdl | sed -n 's/.*version="[^0-9.]*\([0-9.]*\)".*/\1/p') && dub add-local --system "deps/gid" "$GID_VERSION"
       - dub build --build=release --d-version=Flatpak --skip-registry=all
@@ -36,7 +36,9 @@ modules:
       - type: git
         # UPDATE ALSO echo in build-commands AND it.andreafontana.hideout.metainfo
         url: https://github.com/trikko/hideout.git
-        tag: v0.9.13
+        tag: v0.9.14
+        # git rev-parse v0.9.14 >
+        commit: 
 
       - type: archive
         url: https://github.com/Kymorphia/gid/archive/refs/tags/v0.9.9.tar.gz

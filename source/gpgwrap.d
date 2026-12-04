@@ -153,7 +153,7 @@ class GPG {
      */
     string getVersion() {
         try {
-            auto res = execute([_executable, "--help"]);
+            auto res = execute([_executable, "--version"]);
             if (res.status != 0) return "";
             
             // The version is usually in the first line: "gpg (GnuPG) X.Y.Z"
@@ -313,8 +313,13 @@ class GPG {
 
         auto taskStdin = task((ubyte[] input, string filename, File f, shared(size_t)* written, shared(size_t)* read, void delegate(GPGProgress) cb, size_t total, shared(bool)* cancelled) {
             import std.stdio : File;
+            // Always close gpg's stdin, even if reading the input throws:
+            // otherwise gpg waits forever and wait() never returns.
+            static void closeQuietly(ref File file) { try { file.close(); } catch (Exception) {} }
+            scope(exit) closeQuietly(f);
             if (filename.length > 0 && input.length == 0) {
                 auto inFile = File(filename, "rb");
+                scope(exit) inFile.close();
                 ubyte[8192] buffer;
                 size_t pos = 0;
                 while (!atomicLoad(*cancelled)) {
@@ -328,7 +333,6 @@ class GPG {
                     atomicStore(*written, pos);
                     if (cb) cb(GPGProgress(atomicLoad(*written), atomicLoad(*read), total));
                 }
-                inFile.close();
             } else if (input.length > 0) {
                 size_t pos = 0;
                 while (pos < input.length && !atomicLoad(*cancelled)) {
@@ -342,7 +346,6 @@ class GPG {
                     if (cb) cb(GPGProgress(atomicLoad(*written), atomicLoad(*read), total));
                 }
             }
-            try { f.close(); } catch(Exception){}
         }, _input, _inputFrom.length && _input.length == 0 ? _inputFrom : "", pipes.stdin, &sharedBytesWritten, &sharedBytesRead, onProgress, totalInputSize, &_cancelled);
 
         auto taskStdout = task((OutputBuffer buf, File f, shared(size_t)* written, shared(size_t)* read, void delegate(GPGProgress) cb, size_t total, shared(bool)* cancelled) {
@@ -394,11 +397,18 @@ class GPG {
             Thread.sleep(10.msecs);
         }
 
-        taskStdin.yieldForce();
-        taskStdout.yieldForce();
-        taskStderr.yieldForce();
+        // Collect task errors (e.g. unreadable input) but always reap gpg first
+        Exception taskError;
+        try { taskStdin.yieldForce(); } catch (Exception e) { taskError = e; }
+        try { taskStdout.yieldForce(); } catch (Exception e) { if (!taskError) taskError = e; }
+        try { taskStderr.yieldForce(); } catch (Exception e) { if (!taskError) taskError = e; }
 
         int status = std.process.wait(pipes.pid);
+
+        if (taskError) {
+            if (tempOutput.length && exists(tempOutput)) try { remove(tempOutput); } catch (Exception) {}
+            throw taskError;
+        }
 
         if (atomicLoad(_failedEarly)) {
             if (tempOutput.length && exists(tempOutput)) try { remove(tempOutput); } catch (Exception) {}
@@ -426,8 +436,8 @@ class GPG {
 
         if (tempOutput.length && exists(tempOutput)) {
             try {
-                if (exists(actualOutput)) remove(actualOutput);
                 try {
+                    // rename() atomically replaces an existing destination
                     rename(tempOutput, actualOutput);
                 } catch (Exception) {
                     // Fallback for cross-filesystem move (EXDEV)
@@ -435,6 +445,7 @@ class GPG {
                     remove(tempOutput);
                 }
             } catch (Exception e) {
+                if (exists(tempOutput)) try { remove(tempOutput); } catch (Exception) {}
                 throw new GPGException(status, "Failed to move temp file: " ~ e.msg, cast(string)outBuf.data);
             }
         }
