@@ -37,8 +37,8 @@ modules:
         # UPDATE ALSO echo in build-commands AND it.andreafontana.hideout.metainfo
         url: https://github.com/trikko/hideout.git
         tag: v0.9.14
-        # git rev-parse v0.9.14 >
-        commit: 
+        # git rev-parse v0.9.14
+        commit: fef705a362baf75e0ec893893b6226a115b03f25
 
       - type: archive
         url: https://github.com/Kymorphia/gid/archive/refs/tags/v0.9.9.tar.gz
