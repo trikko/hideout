@@ -24,6 +24,9 @@ apps:
     plugs:
       - home
     common-id: it.andreafontana.hideout
+    # Needed by snapd to export the desktop file: without it the portals
+    # (file chooser, drag and drop) reject the app
+    desktop: share/applications/it.andreafontana.hideout.desktop
 
 parts:
   hideout:
@@ -49,4 +52,6 @@ parts:
       install -D hideout $SNAPCRAFT_PART_INSTALL/bin/hideout
       install -D hideout_icon.svg $SNAPCRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/it.andreafontana.hideout.svg
       install -D it.andreafontana.hideout.desktop $SNAPCRAFT_PART_INSTALL/share/applications/it.andreafontana.hideout.desktop
+      # Icon path inside the snap (${SNAP} is expanded by snapd, not here)
+      sed -i 's|^Icon=.*|Icon=${SNAP}/share/icons/hicolor/scalable/apps/it.andreafontana.hideout.svg|' $SNAPCRAFT_PART_INSTALL/share/applications/it.andreafontana.hideout.desktop
       install -D data/it.andreafontana.hideout.metainfo.xml $SNAPCRAFT_PART_INSTALL/share/metainfo/it.andreafontana.hideout.metainfo.xml
